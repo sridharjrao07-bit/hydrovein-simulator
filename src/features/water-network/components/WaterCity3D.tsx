@@ -74,7 +74,7 @@ export default function WaterCity3D({ graph, analysis, cameraMode, editorMode, t
     const host = hostRef.current; if (!host) return;
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' }); }
-    catch { host.innerHTML = '<div class="webgl-fallback">3D rendering is not available in this browser. Switch to 2D Blueprint to continue operating the network.</div>'; return; }
+    catch { window.dispatchEvent(new Event('hydrovein:webgl-unavailable')); host.innerHTML = '<div class="webgl-fallback" role="status">3D rendering is not available. Loading the 2D blueprint.</div>'; return; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7)); renderer.setSize(host.clientWidth, host.clientHeight); renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.18;
     renderer.domElement.className = 'city-renderer'; renderer.domElement.setAttribute('aria-label', 'Interactive 3D water distribution city'); host.appendChild(renderer.domElement);
     const scene = new THREE.Scene(); scene.background = new THREE.Color('#071321'); scene.fog = new THREE.FogExp2('#071321', .018);

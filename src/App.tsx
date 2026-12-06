@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, AlertTriangle, ArrowRight, Cable, Check, ChevronDown, CircleHelp, Database, Droplets, Factory,
-  GitBranch, Gauge, Home, Layers3, LocateFixed, Map, Moon, Move3D, Plus, RotateCcw, ScanLine,
+  FileDown, FileUp, GitBranch, Gauge, Home, Layers3, LocateFixed, Map, Moon, Move3D, Plus, RotateCcw, ScanLine,
   Shield, ShieldAlert, Sparkles, Sun, Waves, Wrench, X, Zap,
 } from 'lucide-react';
 import WaterCity3D from './features/water-network/components/WaterCity3D';
 import BlueprintView from './features/water-network/components/BlueprintView';
 import { analyzeNetwork, findEmergencyBypass, makePipeline } from './features/water-network/model/graph-engine';
 import { DEMO_SCENARIOS, freshCity } from './features/water-network/model/presets';
+import { parseScenarioFile, serializeScenario } from './features/water-network/model/scenario-io';
 import type { BypassSuggestion, CameraMode, EdgeStatus, EditorMode, InspectorTab, NodeType, Pipeline, WaterGraph, WaterNode } from './features/water-network/model/types';
 
 const nodeTypes: {type:NodeType;label:string;Icon:typeof Droplets}[]=[{type:'reservoir',label:'Reservoir',Icon:Droplets},{type:'treatment',label:'Treatment',Icon:Factory},{type:'tank',label:'Tank',Icon:Database},{type:'neighbourhood',label:'Neighbourhood',Icon:Home}];
@@ -34,6 +35,8 @@ export default function App(){
   const [toast,setToast]=useState(''); const [log,setLog]=useState<Array<{time:string;kind:string;text:string}>>([{time:now(),kind:'SYSTEM',text:'Cauvery Metro Grid telemetry online. 12 vertices · 16 pipelines.'}]);
   const [traversalStep,setTraversalStep]=useState(-1); const [streetIndex,setStreetIndex]=useState(0);
   const [hoverKind,setHoverKind]=useState<'node'|'edge'|null>(null);
+  const [webglAvailable,setWebglAvailable]=useState(true);
+  const scenarioInput=useRef<HTMLInputElement>(null);
   const previousStatus=useRef('');const toastTimer=useRef<number|undefined>(undefined);
 
   const baseline=useMemo(()=>analyzeNetwork(freshCity()).paths,[]);
@@ -52,6 +55,7 @@ export default function App(){
 
   const flash=(message:string)=>{setToast(message);if(toastTimer.current!==undefined)window.clearTimeout(toastTimer.current);toastTimer.current=window.setTimeout(()=>setToast(''),2600)};
   useEffect(()=>()=>{if(toastTimer.current!==undefined)window.clearTimeout(toastTimer.current)},[]);
+  useEffect(()=>{const handleUnavailable=()=>{setWebglAvailable(false);setCameraMode('blueprint')};window.addEventListener('hydrovein:webgl-unavailable',handleUnavailable);return()=>window.removeEventListener('hydrovein:webgl-unavailable',handleUnavailable)},[]);
   useEffect(()=>{if(bypass&&analysis.paths.has(bypass.targetId))setBypass(null)},[bypass,analysis.paths]);
   const addLog=(kind:string,text:string)=>setLog(old=>[{time:now(),kind,text},...old].slice(0,30));
   const applyStatus=(id:string,status:EdgeStatus)=>{
@@ -89,7 +93,9 @@ export default function App(){
   };
   const moveNode=(id:string,x:number,y:number)=>setGraph(old=>({...old,nodes:old.nodes.map(node=>node.id===id?{...node,x:Math.max(30,Math.min(970,x)),y:Math.max(55,Math.min(590,y))}:node)}));
   const suggestBypass=(nodeId:string)=>{const suggestion=findEmergencyBypass(graph,analysis,nodeId);if(!suggestion){flash('No supplied tank or treatment facility is available');return}setBypass(suggestion);setSelection({kind:'node',id:nodeId});setTab('summary');setDrawerOpen(true);flash('Emergency bypass route previewed');addLog('DISPATCH',`Closest supplied source: ${graph.nodes.find(node=>node.id===suggestion.sourceId)?.name}. Bypass preview staged.`)};
-  const buildBypass=()=>{if(!bypass)return;if(!analysis.paths.has(bypass.sourceId)){setBypass(null);flash('Bypass source is no longer supplied');return}const exists=graph.edges.some(edge=>(edge.source===bypass.sourceId&&edge.target===bypass.targetId)||(edge.target===bypass.sourceId&&edge.source===bypass.targetId));if(exists){flash('A pipeline already connects these locations');setBypass(null);return}const endpointsExist=graph.nodes.some(node=>node.id===bypass.sourceId)&&graph.nodes.some(node=>node.id===bypass.targetId);if(!endpointsExist){setBypass(null);flash('Bypass preview expired because a location was removed');return}const pipe=makePipeline(bypass.sourceId,bypass.targetId,nextPipelineIndex(graph.edges),200);setGraph(old=>({...old,edges:[...old.edges,pipe]}));setSelection({kind:'edge',id:pipe.id});setTab('inspector');setScenarioName('Emergency Bypass');addLog('BYPASS',`${pipe.label} emergency link built · ${graph.nodes.find(node=>node.id===bypass.sourceId)?.name} → ${graph.nodes.find(node=>node.id===bypass.targetId)?.name}.`);setBypass(null);flash('Emergency bypass is online');};
+  const buildBypass=()=>{if(!bypass)return;if(!analysis.paths.has(bypass.sourceId)){setBypass(null);flash('Bypass source is no longer supplied');return}const exists=graph.edges.some(edge=>(edge.source===bypass.sourceId&&edge.target===bypass.targetId)||(edge.target===bypass.sourceId&&edge.source===bypass.targetId));if(exists){flash('A pipeline already connects these locations');setBypass(null);return}const endpointsExist=graph.nodes.some(node=>node.id===bypass.sourceId)&&graph.nodes.some(node=>node.id===bypass.targetId);if(!endpointsExist){setBypass(null);flash('Bypass preview expired because a location was removed');return}const pipe=makePipeline(bypass.sourceId,bypass.targetId,nextPipelineIndex(graph.edges),200);const after=analyzeNetwork({...graph,edges:[...graph.edges,pipe]},baseline);setGraph(old=>({...old,edges:[...old.edges,pipe]}));setSelection({kind:'edge',id:pipe.id});setTab('inspector');setScenarioName('Emergency Bypass');addLog('BYPASS',`${pipe.label} emergency link built · resilience ${analysis.resilience}% → ${after.resilience}%.`);setBypass(null);flash(`Bypass online · resilience ${analysis.resilience}% → ${after.resilience}%`);};
+  const exportScenario=()=>{const blob=new Blob([serializeScenario(scenarioName,graph)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=`hydro-vein-${idFor(scenarioName)||'scenario'}.json`;link.click();URL.revokeObjectURL(url);flash('Scenario exported as JSON')};
+  const importScenario=async(file?:File)=>{if(!file)return;try{const scenario=parseScenarioFile(JSON.parse(await file.text()));setGraph(scenario.graph);setScenarioName(scenario.name);setSelection(null);setBypass(null);setPinnedRoute(null);setHoverRoute(null);setFirstPipelineNode(null);setEditorMode('inspect');flash(`Imported ${scenario.name}`)}catch(error){flash(error instanceof Error?error.message:'Scenario file could not be read')}finally{if(scenarioInput.current)scenarioInput.current.value=''}};
   const onPlacePoint=(x:number,y:number)=>{if(editorMode==='location')placeNode(x,y)};
 
   const signature=graph.edges.map(edge=>`${edge.id}:${edge.status}`).join('|');
@@ -119,7 +125,7 @@ export default function App(){
     <div className="spatial-vignette"/>
     <header className="hud-top">
       <section className="glass island-brand"><div className="brand-orb"><Droplets size={21}/><span/></div><div className="brand-copy"><b>Every Drop <em>Matters</em></b><small>CAUVERY METRO GRID <i/> SDG 6</small></div><div className={`resilience-grade grade-${analysis.grade.toLowerCase()}`}><small>RESILIENCE</small><b>{analysis.grade}</b><span>{analysis.resilience}%</span></div></section>
-      <section className="glass camera-island"><div className="camera-switch">{cameraOptions.map(({id,label,Icon})=><button key={id} className={cameraMode===id?'camera-active':''} onClick={()=>{if(id==='street'){turnStreetCamera();setXrayLevel(.65)}else{setCameraMode(id);setXrayLevel(id==='xray'?1:0)}}}><Icon size={13}/>{label}</button>)}</div><div className="scenario-switch"><span className="scenario-label"><Sparkles size={12}/> SCENARIOS</span>{(['normal','burst','outage','leaks'] as const).map(key=><button key={key} className={`scenario-pill ${scenarioName===DEMO_SCENARIOS[key].label?'scenario-selected':''}`} onClick={()=>runScenario(key)}>{key==='normal'?'Normal':key==='burst'?'Trunk Burst':key==='outage'?'Outage':'Multi-Leak'}</button>)}</div></section>
+      <section className="glass camera-island"><div className="camera-switch">{cameraOptions.filter(option=>webglAvailable||option.id==='blueprint').map(({id,label,Icon})=><button key={id} className={cameraMode===id?'camera-active':''} onClick={()=>{if(id==='street'){turnStreetCamera();setXrayLevel(.65)}else{setCameraMode(id);setXrayLevel(id==='xray'?1:0)}}}><Icon size={13}/>{label}</button>)}</div><div className="scenario-switch"><span className="scenario-label"><Sparkles size={12}/> SCENARIOS</span>{(['normal','burst','outage','leaks'] as const).map(key=><button key={key} className={`scenario-pill ${scenarioName===DEMO_SCENARIOS[key].label?'scenario-selected':''}`} onClick={()=>runScenario(key)}>{key==='normal'?'Normal':key==='burst'?'Trunk Burst':key==='outage'?'Outage':'Multi-Leak'}</button>)}</div></section>
       <section className="glass telemetry-island"><div className="telemetry-cell"><small>CONNECTED</small><b>{connected}<i> / {graph.nodes.length}</i></b></div><span className="telemetry-sep"/><div className="telemetry-cell"><small>AT RISK</small><b className={analysis.residentsWithoutWater?'value-rose':''}>{formatNumber(analysis.residentsWithoutWater+analysis.residentsLowPressure)}<i> residents</i></b></div><span className="telemetry-sep"/><div className="telemetry-cell"><small>WATER LOST</small><b className={analysis.waterLostLitresPerHour?'value-amber':''}>{formatNumber(analysis.waterLostLitresPerHour)}<i> L/hr</i></b></div><span className="telemetry-sep"/><div className="telemetry-cell"><small>REROUTES</small><b className="value-violet">{routeEntries.length.toString().padStart(2,'0')}</b></div><button className={`drawer-toggle ${drawerOpen?'drawer-toggle-on':''}`} onClick={()=>setDrawerOpen(!drawerOpen)} title="Open graph inspector"><Layers3 size={16}/><span>{drawerOpen?'Hide':'Inspect'}</span></button></section>
     </header>
     <div className="floating-status"><span className="live-bead"/>GRID LIVE <i/> {scenarioName.toUpperCase()} <i/> FLOW MODEL · {connectedResidents?formatNumber(connectedResidents):'0'} RES CONNECTED</div>
@@ -152,7 +158,7 @@ export default function App(){
     <div className="navigation-hint"><span>DRAG TO ORBIT</span><i/> SCROLL TO ZOOM <i/> {hoverKind?`SELECT ${hoverKind.toUpperCase()}`:'UTILITY NETWORK · LIVE SPATIAL MODEL'}</div>
 
     <aside className={`inspector-drawer glass ${drawerOpen?'drawer-open':''}`}>
-      <div className="drawer-header"><div><span className="drawer-kicker">CAUVERY METRO GRID · LIVE</span><h2>Network Inspector</h2></div><button className="mini-icon-btn" onClick={()=>setDrawerOpen(false)}><X size={15}/></button></div>
+      <div className="drawer-header"><div><span className="drawer-kicker">CAUVERY METRO GRID · LIVE</span><h2>Network Inspector</h2></div><div><input ref={scenarioInput} type="file" accept="application/json,.json" hidden onChange={event=>void importScenario(event.target.files?.[0])}/><button className="mini-icon-btn" aria-label="Import scenario JSON" title="Import scenario JSON" onClick={()=>scenarioInput.current?.click()}><FileUp size={14}/></button><button className="mini-icon-btn" aria-label="Export scenario JSON" title="Export scenario JSON" onClick={exportScenario}><FileDown size={14}/></button><button className="mini-icon-btn" aria-label="Close inspector" onClick={()=>setDrawerOpen(false)}><X size={15}/></button></div></div>
       <div className="drawer-tabs">{([{id:'summary',label:'Live Summary',Icon:Activity},{id:'inspector',label:'Inspector',Icon:Gauge},{id:'graph',label:'Graph DS & Audit',Icon:GitBranch}] as const).map(({id,label,Icon})=><button key={id} className={tab===id?'tab-current':''} onClick={()=>setTab(id)}><Icon size={13}/>{label}</button>)}</div>
       <div className="drawer-body">
         {tab==='summary'&&<>
