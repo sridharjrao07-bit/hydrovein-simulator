@@ -2,6 +2,13 @@
 
 A browser-only water-distribution digital twin for exploring supply, service disruptions, and network resilience. The control room combines a procedural Three.js city, an SVG network blueprint, and a local graph simulation. It does not use a backend, external APIs, remote models, or external 3D assets.
 
+**Live demo:** Not published yet. Run the local app using the steps below.  
+**License:** No license is currently specified; all rights remain with the copyright holder.
+
+## Screenshots
+
+Screenshots have not been captured yet. A local browser preview was unavailable during this update; add reviewed screenshots here once the app can be opened in a browser.
+
 ## Requirements
 
 - Node.js 22 or newer
@@ -39,6 +46,13 @@ npm test
 - Interactive editing for locations and pipelines, including move, add, remove, repair, and reset operations.
 
 All simulation state is held in the browser and resets to the default network on refresh.
+
+## Known limitations
+
+- The graph engine is an educational, deterministic routing and resilience model. It does not simulate hydraulic pressure, pipe physics, treatment constraints, or time-dependent demand.
+- Browser pointer interactions and the WebGL fallback need manual browser testing across target browsers and devices.
+- Scenario files use schema version 1. Imported values are validated locally and are not uploaded.
+- No live demo URL or software license has been published yet.
 
 ## Repository layout
 
