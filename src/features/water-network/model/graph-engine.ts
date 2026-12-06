@@ -18,14 +18,15 @@ export function buildAdjacencyList(graph: WaterGraph): AdjacencyList {
 
 /** Deterministic multi-source Dijkstra plus BFS over the undirected adjacency list. */
 function routeGraph(nodes: WaterNode[], edges: Pipeline[]): RouteResult {
-  const reservoirs = nodes.filter((node) => node.type === 'reservoir').sort((a, b) => a.id.localeCompare(b.id));
-  const adjacency = buildAdjacencyList({ nodes, edges });
+  const orderedNodes = [...nodes].sort((a, b) => a.id.localeCompare(b.id));
+  const reservoirs = orderedNodes.filter((node) => node.type === 'reservoir');
+  const adjacency = buildAdjacencyList({ nodes: orderedNodes, edges });
   const distances = new Map<string, number>();
   const parents = new Map<string, string | null>();
   const paths = new Map<string, string[]>();
   const queue: string[] = [];
   reservoirs.forEach((source) => { distances.set(source.id, 0); parents.set(source.id, null); paths.set(source.id, [source.id]); queue.push(source.id); });
-  const unseen = new Set(nodes.map((node) => node.id));
+  const unseen = new Set(orderedNodes.map((node) => node.id));
   const order: string[] = [];
   while (unseen.size) {
     let current: string | undefined;
@@ -117,7 +118,9 @@ export function analyzeNetwork(graph: WaterGraph, baselinePaths?: Map<string, st
 export function findEmergencyBypass(graph: WaterGraph, analysis: NetworkAnalysis, targetId: string): BypassSuggestion | null {
   const target = graph.nodes.find((node) => node.id === targetId);
   if (!target) return null;
-  const candidates = graph.nodes.filter((node) => (node.type === 'tank' || node.type === 'treatment') && analysis.paths.has(node.id));
+  const candidates = graph.nodes.filter((node) => node.id !== targetId && (node.type === 'tank' || node.type === 'treatment')
+    && analysis.paths.has(node.id)
+    && !graph.edges.some((edge) => (edge.source === node.id && edge.target === targetId) || (edge.target === node.id && edge.source === targetId)));
   candidates.sort((a, b) => Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y) || a.id.localeCompare(b.id));
   const source = candidates[0];
   return source ? { targetId, sourceId: source.id, distance: Math.hypot(source.x - target.x, source.y - target.y) } : null;

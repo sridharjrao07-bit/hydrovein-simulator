@@ -27,7 +27,7 @@ test('a blocked trunk reroutes supply and marks the backup bottleneck', () => {
   const analysis = analyzeNetwork(withEdgeStatus(graph, { p06: 'blocked' }), baseline);
 
   assert.ok(analysis.reroutedPaths.has('east-tank'));
-  assert.ok(analysis.overloadedEdges.has('p09'));
+  assert.ok(analysis.overloadedEdges.has('p08'));
 });
 
 test('an isolated district can be recovered with a suggested bypass', () => {
@@ -60,4 +60,33 @@ test('multiple leaks accumulate losses and degrade affected service', () => {
 
   assert.equal(analysis.states.get('whitefield'), 'reduced');
   assert.equal(analysis.waterLostLitresPerHour, 9900);
+});
+
+test('equal-cost Dijkstra routes do not depend on node array order', () => {
+  const graph = freshCity();
+  const forward = analyzeNetwork(graph);
+  const reversed = analyzeNetwork({ ...graph, nodes: [...graph.nodes].reverse() });
+
+  assert.deepEqual(reversed.paths.get('central-tank'), forward.paths.get('central-tank'));
+});
+
+test('bypass suggestions skip supplied sources already connected by a closed pipe', () => {
+  const graph = freshCity();
+  const outage = withEdgeStatus({
+    ...graph,
+    edges: [...graph.edges, { ...makePipeline('south-tank', 'yelahanka', 17), id: 'closed-direct-link', status: 'blocked' }],
+  }, { p16: 'blocked' });
+  const analysis = analyzeNetwork(outage);
+  const suggestion = findEmergencyBypass(outage, analysis, 'yelahanka');
+
+  assert.ok(suggestion);
+  assert.notEqual(suggestion.sourceId, 'south-tank');
+});
+
+test('bypass suggestions never return a self-loop for a supplied tank target', () => {
+  const graph = freshCity();
+  const suggestion = findEmergencyBypass(graph, analyzeNetwork(graph), 'east-tank');
+
+  assert.ok(suggestion);
+  assert.notEqual(suggestion.sourceId, suggestion.targetId);
 });
